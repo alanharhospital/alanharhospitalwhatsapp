@@ -1,3 +1,4 @@
+const { getAIResponse } = require('./gemini');
 const {
     default: makeWASocket,
     useMultiFileAuthState,
@@ -6,8 +7,10 @@ const {
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const fs = require('fs');
+
 let broadcast = null;
 try { broadcast = require('./broadcast'); } catch (e) { console.log('Broadcast load error:', e.message); }
+
 // رقم واتساب المشرف بالصيغة الدولية (اليمن 967)
 const ADMIN_JID = '967771422070@s.whatsapp.net';
 const OFFERS_IMAGE_URL = 'https://alanharhospital.com/mener.png';
@@ -24,12 +27,12 @@ function normalizeArabic(text) {
         res = res.split(easternDigits[i]).join(i.toString());
     }
     return res
-            .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627')
-                    .replace(/\u0649/g, '\u064A')
-                            .replace(/\u0629/g, '\u0647')
-                                    .replace(/[\u064B-\u0652\u0640]/g, '')
-                                            .trim()
-                                                    .toLowerCase();
+        .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627')
+        .replace(/\u0649/g, '\u064A')
+        .replace(/\u0629/g, '\u0647')
+        .replace(/[\u064B-\u0652\u0640]/g, '')
+        .trim()
+        .toLowerCase();
 }
 
 // تنظيف الرسائل المنسوخة من واتساب مثل: "[مازن مشتروات تابع علاء: فحص دم"
@@ -87,7 +90,7 @@ function stripGreetings(text) {
         .trim();
 }
 
-// دالة ذكية لاستخلاص اسم الفحص أو العملية من سؤال المراجع (هل لديكم، هل يوجد، في عندك فحص...)
+// دالة ذكية لاستخلاص اسم الفحص أو العملية من سؤال المراجع
 function extractAskedItem(rawText, defaultLabel = '') {
     let cleaned = cleanCopiedPrefix(rawText);
     cleaned = stripGreetings(cleaned);
@@ -95,9 +98,7 @@ function extractAskedItem(rawText, defaultLabel = '') {
         .replace(/^(هل يوجد لديكم|هل يتوفر لديكم|هل متوفر عندكم|هل يوجد عندكم|هل لديكم|هل عندكم|هل عندك|هل يوجد|هل يتوفر|هل متوفر|هل فيه|هل في|في عندكم|في عندك|فيه عندكم|فيه عندك|موجود عندكم|موجود عندك|متوفر عندكم|يتوفر لديكم|يوجد لديكم|عندكم|لديكم|تعملون|تعملو|تسوون|تسوو|تجرون|احصل عندكم|اريد|ابغي|ابغى|اشتي|ممكن)[\s،,.-]*/i, '')
         .replace(/[؟?!.]+$/g, '')
         .trim();
-
     if (!cleaned) cleaned = cleanCopiedPrefix(rawText).replace(/[؟?!.]+$/g, '').trim();
-
     if (defaultLabel && !normalizeArabic(cleaned).includes(normalizeArabic(defaultLabel))) {
         return `${defaultLabel} (${cleaned})`;
     }
@@ -157,9 +158,9 @@ const doctorsDB = [
     },
     {
         role: "الاستشاري",
-        nameKeywords: ['جمال العنيسي', 'عنيسي', 'دكتور جمال', 'د جمال'],
+        nameKeywords: ['جمال العنيسي', 'عنيسي', 'دكتور جمال', 'د جمال', 'العنسي'],
         specKeywords: ['مخ', 'اعصاب', 'عمود فقري', 'غضروف', 'فقرات', 'الم الظهر', 'الم الرقبه', 'دماغ'],
-        info: "👨‍⚕️ *د. جمال العنيسي*\n*استشاري جراحة المخ والأعصاب والعمود الفقري*\n- متخصص في تشخيص وجراحة أمراض المخ والأعصاب، أورام ونزيف الدماغ، جراحات الغضروف، وتثبيت العمود الفقري."
+        info: "👨‍⚕️ *د. جمال العنسي*\n*استشاري جراحة المخ والأعصاب والعمود الفقري*\n- متخصص في تشخيص وجراحة أمراض المخ والأعصاب، أورام ونزيف الدماغ، جراحات الغضروف، وتثبيت العمود الفقري."
     },
     {
         role: "كبير الاستشاريين",
@@ -263,11 +264,7 @@ const contactAndLocationText = "📍 *العنوان وأرقام التواصل
 "🌐 *الموقع الإلكتروني:*\nhttps://alanharhospital.com/\n" +
 "📘 *صفحتنا على الفيس بوك:*\nhttps://www.facebook.com/profile.php?id=61565589033008";
 
-// ============================================================================
-// 📚 قاعدة البيانات الطبية المعتمدة (المختبر، الأشعة، والعمليات الجراحية)
-// ============================================================================
-
-// الكلمات المحولة مباشرة للمشرف (تفتيت الحصوات بالأجهزة + كافة أنواع المناظير)
+// الكلمات المحولة للمشرف
 const forwardToSupervisorKeywords = [
     'تفتيت', 'موجات صادمه', 'موجات تصادميه', 'حصوات بالليزر', 'حصاه بالليزر', 'حصي بالليزر',
     'eswl', 'pcnl', 'urs', 'turp', 'turt', 'lithotriptor', 'dormia', 'cystolithotripsy',
@@ -276,7 +273,7 @@ const forwardToSupervisorKeywords = [
     'thoracoscopic', 'mediastenoscopy', 'endoscopy'
 ];
 
-// 1. قاموس المختبر وبنك الدم (شامل فحص دم، تحليل دم، هرمون، هرمونات، وجميع الصيغ الدارجة)
+// قاموس المختبر
 const labDatabase = [
     {
         name: "فحوصات الهرمونات الشاملة وتشمل:\n- *هرمونات الغدة الدرقية والجار درقية:* (TSH / Free T3 / Free T4 / Total T3 & T4 / PTH / Anti-TG / TRAB / Calcitonin)\n- *هرمونات الخصوبة والذكورة والأنوثة والحمل:* (FSH / LH / Prolactin هرمون الحليب / Testosterone هرمون الذكورة / Estradiol E2 / Progesterone / AMH مخزون المبيض / B-HCG هرمون الحمل)\n- *هرمونات الغدة الكظرية والنمو والبنكرياس:* (Cortisol / ACTH / Aldosterone / GH هرمون النمو / Insulin / C-Peptide)",
@@ -331,7 +328,7 @@ const labDatabase = [
         keys: ['ملاريا', 'ضنك', 'حمي الضنك', 'تيفود', 'تيفوئيد', 'ويدال', 'مالطيه', 'بروسلا', 'جرثومه المعده', 'فحص جرثومه', 'تحليل جرثومه', 'جرثومه', 'التهاب الكبد', 'فيروسات', 'فحص فيروسات', 'فيروس سي', 'فيروس بي', 'ايدز', 'توكسوبلازما', 'جرثومه القطط', 'لشمانيا', 'زهري', 'كوليرا', 'روماتيزم', 'فحص روماتيزم', 'مناعه', 'ذئبه حمراء', 'سي ار بي', 'hbsag', 'hbs', 'hcv', 'hiv', 'hav', 'hev', 'ebv', 'cmv', 'rubella', 'herpes', 'widal', 'brucella', 'malaria', 'dengue', 'toxoplasma', 'toxo', 'leishmania', 'vdrl', 'tpha', 'syphili', 'pylori', 'urea breath', 'chlamydia', 'influenza', 'cholerea', 'cholera', 'crp', 'aso', 'rf', 'ana', 'asma', 'ama', 'anca', 'dsdna', 'ena', 'accp']
     },
     {
-        name: "المزارع البكتيرية وحساسية المضادات (Microbiology Culture & Sensitivity C/S: Urine, Blood, Stool, Pus, Wound, Swabs, CSF, Semen)",
+        name: "المزارع البكتيرية وحساسية المضادات (Microbiology Culture & Sensitivity C/S)",
         keys: ['مزرعه', 'فحص مزرعه', 'تزريع', 'مسحه', 'فطريات', 'microbiology', 'c/s', 'culture', 'swab', 'gram stain', 'acid fast', 'koh', 'fungi']
     },
     {
@@ -343,17 +340,17 @@ const labDatabase = [
         keys: ['سائل منوي', 'فحص السائل المنوي', 'تحليل منوي', 'حيوانات منويه', 'سائل النخاع', 'سائل الركبه', 'semen', 'sperm', 'pleural', 'ascitic', 'synovial', 'csf']
     },
     {
-        name: "الأنسجة والخزعات والـ PCR وغازات الدم والسموم (Biopsy / FNA / Pap Smear / PCR / ABG / Drug Screen / Urine & Stool & Stone Analysis)",
+        name: "الأنسجة والخزعات والـ PCR وغازات الدم والسموم",
         keys: ['غازات الدم', 'بي سي ار', 'خزعه', 'انسجه', 'نخاع العظم', 'بول عام', 'براز عام', 'تحليل بول', 'فحص بول', 'تحليل براز', 'فحص براز', 'تحليل حصوه', 'فصيله الدم', 'تطابق الدم', 'نقل دم', 'فحص سموم', 'فحص مخدرات', 'فحوصات ما قبل العمليه', 'pcr', 'abg', 'blood gases', 'cytology', 'pap smear', 'fna', 'biopsy', 'bone marrow', 'specimen', 'stool', 'urine', 'calculi', 'blood group', 'coombs', 'cross match', 'transfution', 'ffp', 'tramdol', 'amphetamine', 'cocain', 'cannbis', 'morphine', 'digoxin', 'valporic', 'phenytoin', 'cyclosporine', 'tacrolimus', 'keppra']
     }
 ];
 
-// 2. قاموس الأشعة التشخيصية (DR الكشافة، السونار، المقطعية CT، الدوبلر)
+// قاموس الأشعة التشخيصية
 const radiologyKeywords = [
     'اشعه', 'كشافه', 'سونار', 'مقطعيه', 'دوبلر', 'بانوراما', 'اكس راي', 'تلفزيون', 'صبغه', 'انجيو', 'ct', 'x-ray', 'ultrasound', 'doppler'
 ];
 
-// 3. قاموس العمليات الجراحية والوحدات (بدون ذكر اسم الطبيب الجراح في تعريف القسم الجراحي)
+// قاموس العمليات الجراحية والوحدات
 const proceduresDatabase = [
     {
         category: "جراحة المخ والأعصاب وجراحة العمود الفقري",
@@ -484,7 +481,6 @@ const proceduresDatabase = [
 ];
 
 function searchMedicalCatalog(userCanonical, rawText) {
-    // 1. البحث في المختبر (مع استخلاص اسم الفحص الذي سأل عنه المريض والرد بـ نعم لاسم الفحص)
     for (const item of labDatabase) {
         if (item.keys.some(k => matchKeyword(userCanonical, k))) {
             const askedTest = extractAskedItem(rawText, 'فحص');
@@ -494,8 +490,6 @@ function searchMedicalCatalog(userCanonical, rawText) {
             };
         }
     }
-
-    // 2. البحث في العمليات الجراحية والوحدات
     for (const proc of proceduresDatabase) {
         if (proc.triggers.some(t => matchKeyword(userCanonical, t))) {
             const askedProc = extractAskedItem(rawText);
@@ -505,8 +499,6 @@ function searchMedicalCatalog(userCanonical, rawText) {
             };
         }
     }
-
-    // 3. البحث في الأشعة التشخيصية
     if (radiologyKeywords.some(k => matchKeyword(userCanonical, k))) {
         const askedRad = extractAskedItem(rawText);
         let radType = "الأشعة التشخيصية الرقمية";
@@ -519,13 +511,11 @@ function searchMedicalCatalog(userCanonical, rawText) {
         } else if (matchKeyword(userCanonical, 'كشافه') || matchKeyword(userCanonical, 'dr') || matchKeyword(userCanonical, 'صبغه')) {
             radType = "الأشعة الرقمية السينية (الكشافة - DR / والأشعة بالصبغة)";
         }
-
         return {
             found: true,
             reply: `نعم عزيزي المراجع، يتوفر لدينا *${askedRad}* في مركز الأشعة التشخيصية بمستشفى الأنهار التخصصي (يعمل 24 ساعة) ✅:\n\n🩻 *الوحدة المختصة:* ${radType}\n\n💡 لمعرفة التسعيرة اكتب *تسعيرة*، أو لحجز موعد اكتب *حجز*.`
         };
     }
-
     return { found: false };
 }
 
@@ -541,11 +531,10 @@ async function sendOffers(sock, jid, customCaption = offersText) {
 }
 
 async function processBotReply(sock, sender, originalRawText, pushName, patientPhone) {
-    // 1. تنظيف أي بادئة منسوخة من واتساب مثل "[مازن مشتروات تابع علاء: فحص دم"
     const rawText = cleanCopiedPrefix(originalRawText);
     const normText = normalizeArabic(rawText);
 
-    // الخروج أو الإلغاء في أي وقت والعودة للقائمة الرئيسية
+    // الخروج أو الإلغاء
     if (normText === '0' || normText === 'قائمه' || normText === 'القائمه' || normText === 'رجوع' || normText === 'الغاء') {
         waitingForTestMap.delete(sender);
         bookingStateMap.delete(sender);
@@ -553,12 +542,9 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // =========================================================================
-    // 2. نظام الحجز التفاعلي (خطوة بخطوة لجمع بيانات المريض وإرسالها للمشرف)
-    // =========================================================================
+    // 2. نظام الحجز التفاعلي
     if (bookingStateMap.has(sender)) {
         const bState = bookingStateMap.get(sender);
-
         if (bState.step === 1) {
             bState.name = rawText;
             bState.step = 2;
@@ -592,11 +578,9 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         if (bState.step === 6) {
             bState.address = rawText;
             bookingStateMap.delete(sender);
-
             await sock.sendMessage(sender, {
                 text: `✅ *تم تسجيل طلب الحجز بنجاح في مستشفى الأنهار التخصصي!*\n\n📋 *ملخص بيانات الحجز:*\n- *الاسم:* ${bState.name}\n- *العمر:* ${bState.age}\n- *العيادة/الخدمة:* ${bState.clinic}\n- *الفترة:* ${bState.shift}\n- *رقم الهاتف:* ${bState.phone}\n- *العنوان:* ${bState.address}\n\n🩺 تم إرسال بياناتك إلى مشرف الحجوزات، وسيتم التواصل معك قريباً لتأكيد الموعد.\n📞 للاستفسار المباشر: *771422070*\n\nنتمنى لكم دوام الصحة والعافية ❤️`
             });
-
             await sock.sendMessage(ADMIN_JID, {
                 text: `📅 *طلب حجز موعد جديد*\n\n` +
                       `👤 *اسم المريض:* ${bState.name}\n` +
@@ -623,9 +607,7 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
     if (normText === '7') { waitingForTestMap.delete(sender); await sock.sendMessage(sender, { text: workingHoursText }); return; }
     if (normText === '8') { waitingForTestMap.delete(sender); await sock.sendMessage(sender, { text: contactAndLocationText }); return; }
 
-    // =========================================================================
-    // 4. فحص التحايا الخالصة أولاً (مثل: "السلام عليكم ورحمة الله وبركاته")
-    // =========================================================================
+    // 4. التحايا الخالصة
     if (isPureGreeting(rawText)) {
         waitingForTestMap.delete(sender);
         if (normText.includes('سلام')) {
@@ -652,14 +634,11 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // تجهيز النص القياسي للسؤال بعد إزالة عبارات التحية
     const textWithoutGreeting = stripGreetings(rawText) || rawText;
     const userCanonical = toCanonicalWordsString(textWithoutGreeting);
     const cleanNorm = normalizeArabic(textWithoutGreeting);
 
-    // =========================================================================
-    // 5. الاعتذار الفوري والمباشر عن (الرنين المغناطيسي / القسطرة القلبية) بدون تحويل للمشرف
-    // =========================================================================
+    // 5. الاعتذار عن الرنين والقسطرة
     if (cleanNorm.includes('رنين') || matchKeyword(userCanonical, 'mri')) {
         waitingForTestMap.delete(sender);
         await sock.sendMessage(sender, {
@@ -667,7 +646,6 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         });
         return;
     }
-
     if (matchKeyword(userCanonical, 'قسطره قلب') || matchKeyword(userCanonical, 'قسطره قلبيه')) {
         waitingForTestMap.delete(sender);
         await sock.sendMessage(sender, {
@@ -676,9 +654,7 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // =========================================================================
-    // 6. الرد بـ (نعم + عرض الـ 40%) عند السؤال عن القيصرية أو العملية القيصرية أو الولادة الطبيعية
-    // =========================================================================
+    // 6. القيصرية والولادة (عرض 40%)
     if (['قيصريه', 'عمليه قيصريه', 'ولاده قيصريه', 'ولاده طبيعيه', 'عمليات الولاده', 'cesearan', 'normal delivary'].some(k => matchKeyword(userCanonical, k) || cleanNorm.includes('قيصري'))) {
         waitingForTestMap.delete(sender);
         const askedBirth = extractAskedItem(textWithoutGreeting);
@@ -695,9 +671,7 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // =========================================================================
-    // 7. الرد بـ (نعم + صورة وعرض د. منير الوصابي) عند السؤال عن الفتاق أو البواسير أو الزائدة أو المرارة
-    // =========================================================================
+    // 7. عرض د. منير الوصابي للعمليات
     if (['فتق', 'فتاق', 'بواسير', 'زائده', 'زايده', 'مراره', 'شق شرجي', 'شرخ شرجي', 'hernia', 'hemorrhoidectomy', 'appendectomy', 'cholecystectomy'].some(k => matchKeyword(userCanonical, k))) {
         waitingForTestMap.delete(sender);
         const askedSurg = extractAskedItem(textWithoutGreeting, 'عملية');
@@ -710,12 +684,11 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
             `📦 *تشمل الباقة:* (العملية + رقود يومين + الفحوصات + الأشعة + تخطيط القلب + التخدير + المستلزمات) ⚠️ الأدوية غير مشمولة.\n` +
             `*(كما تتوفر عمليات استئصال المرارة بأحدث التجهيزات الطبية)*.\n\n` +
             `📞 لتأكيد الحجز والاستفادة من العرض، اكتب كلمة *حجز* أو الرقم *9*، أو تواصل مع المشرف: *771422070*.`;
-
         await sendOffers(sock, sender, moneerOfferCaption);
         return;
     }
 
-    // 8. بدء نظام الحجز التفاعلي عند كتابة (9 أو حجز أو موعد)
+    // 8. بدء الحجز
     if (normText === '9' || ['حجز', 'احجز', 'موعد'].some(k => matchKeyword(userCanonical, k))) {
         waitingForTestMap.delete(sender);
         bookingStateMap.set(sender, { step: 1 });
@@ -725,22 +698,19 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // 9. طلب تسعيرة أو تفاصيل (إشعار المشرف + توجيه للحجز)
+    // 9. طلب تسعيرة
     if (['تفاصيل', 'سعر', 'اسعار', 'تسعيره', 'تسعير', 'بكم', 'كم سعر', 'تكلفه', 'تكلف', 'مشرف', 'موظف', 'كشفيه'].some(k => matchKeyword(userCanonical, k))) {
         waitingForTestMap.delete(sender);
         await sock.sendMessage(sender, {
             text: "لمعرفة التسعيرة الدقيقة أو تفاصيل أكثر، تم تحويل استفسارك إلى المختص في *مستشفى الأنهار التخصصي* وسيتم الرد عليك قريباً 🩺\n\n📞 كما يمكنك التواصل مباشرة مع رقم المشرف والاستعلامات:\n*771422070*\nأو: *783395352* - *03235270*\n\n💡 *(وإذا كنت ترغب بحجز موعد مباشرة، فقط اكتب كلمة: حجز)*."
         });
-
         await sock.sendMessage(ADMIN_JID, {
             text: `🚨 *استفسار عن تسعيرة / تفاصيل جديدة*\n\n👤 *اسم المراجع:* ${pushName || 'غير مسجل'}\n📱 *رقم الواتساب:* wa.me/${patientPhone}\n💬 *نص الرسالة:* "${rawText}"`
         });
         return;
     }
 
-    // =========================================================================
-    // 10. تحويل طلبات (تفتيت الحصوات بالأجهزة / جراحات المناظير) مباشرة إلى المشرف
-    // =========================================================================
+    // 10. تفتيت الحصوات والمناظير
     if (forwardToSupervisorKeywords.some(k => matchKeyword(userCanonical, k))) {
         waitingForTestMap.delete(sender);
         await sock.sendMessage(sender, {
@@ -752,16 +722,14 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // 11. العروض العامة
+    // 11. العروض
     if (['عروض', 'عرض', 'تخفيض', 'تخفيضات', 'خصم', 'خصومات', 'باقه'].some(k => matchKeyword(userCanonical, k))) {
         waitingForTestMap.delete(sender);
         await sendOffers(sock, sender);
         return;
     }
 
-    // =========================================================================
-    // 12. البحث الذكي في قائمة الفحوصات (شامل فحص دم، هرمونات)، الأشعة، والعمليات
-    // =========================================================================
+    // 12. البحث في الفحوصات والعمليات
     const catalogMatch = searchMedicalCatalog(userCanonical, textWithoutGreeting);
     if (catalogMatch.found) {
         waitingForTestMap.delete(sender);
@@ -769,7 +737,7 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // إذا كتب المريض كلمة "دم" أو "فحص دم" بأي صيغة مختصرة
+    // إذا كتب فحص دم
     if (matchKeyword(userCanonical, 'دم') && (waitingForTestMap.get(sender) || matchKeyword(userCanonical, 'فحص') || matchKeyword(userCanonical, 'تحليل'))) {
         waitingForTestMap.delete(sender);
         await sock.sendMessage(sender, {
@@ -778,12 +746,9 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // =========================================================================
-    // 13. البحث الذكي عن طبيب بالاسم أو بالتخصص (مع التفريق بين الاستشاري والأخصائي)
-    // =========================================================================
+    // 13. البحث عن طبيب بالاسم أو التخصص
     const matchedByName = [];
     const matchedBySpec = [];
-
     for (const doc of doctorsDB) {
         if (doc.nameKeywords.some(kw => matchKeyword(userCanonical, kw))) {
             matchedByName.push(doc);
@@ -791,7 +756,6 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
             matchedBySpec.push(doc);
         }
     }
-
     if (matchedByName.length > 0) {
         waitingForTestMap.delete(sender);
         const doc = matchedByName[0];
@@ -805,7 +769,6 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         });
         return;
     }
-
     if (matchedBySpec.length > 0) {
         waitingForTestMap.delete(sender);
         const onlyInpatient = matchedBySpec.every(d => d.isInpatientOnly);
@@ -820,9 +783,7 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // =========================================================================
-    // 14. إذا كان المريض في وضع انتظار اسم فحص مخبري خاص ولم يطابق القوائم أعلاه
-    // =========================================================================
+    // 14. انتظار فحص مخبري خاص
     if (waitingForTestMap.get(sender)) {
         waitingForTestMap.delete(sender);
         await sock.sendMessage(sender, {
@@ -834,47 +795,18 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // =========================================================================
-    // 15. معالجة الأسئلة العامة أو غير المدرجة عن (فحص / عملية) وتحويلها للمشرف
-    // =========================================================================
+    // 15. استفسارات فحص / عملية عامة
     if (['فحص', 'فحوصات', 'تحليل', 'تحاليل', 'مختبر'].some(k => matchKeyword(userCanonical, k))) {
         const genericWords = ['هل', 'في', 'فيه', 'عندك', 'عندكم', 'لديكم', 'يتوفر', 'متوفر', 'موجود', 'توجد', 'يوجد', 'فحص', 'فحوصات', 'تحليل', 'تحاليل', 'مختبر', 'مستشفي', 'تعملون', 'تعملو', 'تسوون', 'تسوو', 'اريد', 'ابغي', 'اشتي', 'لو', 'سمحت', '؟', '?'];
         const words = userCanonical.trim().split(/\s+/);
         const specificWords = words.filter(w => !genericWords.includes(w) && w.length > 1);
-
         if (specificWords.length === 0) {
             waitingForTestMap.set(sender, true);
             await sock.sendMessage(sender, {
                 text: "نعم عزيزي المراجع، المختبر المركزي يعمل على مدار 24 ساعة 🧪\n\n*تفضل بكتابة اسم الفحص أو التحليل (بالعربي أو الإنجليزي) الذي تود الاستفسار عنه:*"
             });
             return;
-        } else {
-            await sock.sendMessage(sender, {
-                text: `عزيزي المراجع، بخصوص سؤالك عن: "${textWithoutGreeting}"، تم تحويل استفسارك مباشرة إلى مشرف المختبر في *مستشفى الأنهار التخصصي* للتأكد من التفاصيل والرد عليك قريباً 🔬🩺\n\n📞 كما يمكنك التواصل مع مباشر المختبر: *03226277* أو المشرف: *771422070*.`
-            });
-            await sock.sendMessage(ADMIN_JID, {
-                text: `🔬 *استفسار عن فحص غير مدرج في القائمة التلقائية*\n\n👤 *اسم المراجع:* ${pushName || 'غير مسجل'}\n📱 *رقم الواتساب:* wa.me/${patientPhone}\n💬 *نص الطلب:* "${rawText}"`
-            });
-            return;
         }
-    }
-
-    if (['عمليه', 'عمليات', 'جراحه', 'جراحيه', 'استئصال'].some(k => matchKeyword(userCanonical, k))) {
-        const genericSurgWords = ['هل', 'في', 'فيه', 'عندك', 'عندكم', 'لديكم', 'يتوفر', 'متوفر', 'موجود', 'قسم', 'اقسام', 'عمليات', 'عمليه', 'جراحه', 'جراحيه', 'ماهي', 'ما', 'هي', 'مستشفي', 'تعملون', 'تعملو', 'تسوون', 'تسوو'];
-        const sWords = userCanonical.trim().split(/\s+/);
-        const specificSurg = sWords.filter(w => !genericSurgWords.includes(w) && w.length > 1);
-
-        if (specificSurg.length === 0) {
-            await sock.sendMessage(sender, { text: surgeriesAndDepartmentsText });
-        } else {
-            await sock.sendMessage(sender, {
-                text: `عزيزي المراجع، بخصوص استفسارك عن: "${textWithoutGreeting}"، تم تحويل طلبك مباشرة إلى المشرف الطبي في *مستشفى الأنهار التخصصي* لإفادتك بالتفاصيل الدقيقة والتسعيرة قريباً 🩺\n\n📞 للتواصل المباشر مع المشرف والحجز: *771422070*.`
-            });
-            await sock.sendMessage(ADMIN_JID, {
-                text: `🏥 *استفسار عن عملية / إجراء جراحي (محول للمشرف)*\n\n👤 *اسم المراجع:* ${pushName || 'غير مسجل'}\n📱 *رقم الواتساب:* wa.me/${patientPhone}\n💬 *نص الطلب:* "${rawText}"`
-            });
-        }
-        return;
     }
 
     // 16. أقسام عامة
@@ -893,25 +825,26 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // 18. إذا أرسل المريض مصطلحاً طبياً أو سؤالاً غير معروف يبدأ بـ (هل / في عندك / عندكم / يوجد)، نحوله للمشرف مع إرسال القائمة
-    if (textWithoutGreeting.length > 3 && ['هل', 'عندكم', 'عندك', 'لديكم', 'يوجد', 'متوفر', 'فيه'].some(k => matchKeyword(userCanonical, k))) {
-        await sock.sendMessage(sender, {
-            text: `عزيزي المراجع، تم تحويل استفسارك: "${textWithoutGreeting}" إلى المشرف المختص في *مستشفى الأنهار التخصصي* للرد عليك بالتفاصيل المؤكدة 🩺\n\n📞 للتواصل المباشر: *771422070*\n\n` + menuOptionsOnly
-        });
-        await sock.sendMessage(ADMIN_JID, {
-            text: `📩 *استفسار عام من مراجع (محول للمشرف)*\n\n👤 *اسم المراجع:* ${pushName || 'غير مسجل'}\n📱 *رقم الواتساب:* wa.me/${patientPhone}\n💬 *السؤال:* "${rawText}"`
-        });
-        return;
+    // =========================================================================
+    // 18 & 19. الرد الذكي المعتمد للمساعد الطبي بمستشفى الأنهار (Google Gemini Flash)
+    // =========================================================================
+    try {
+        const aiReply = await getAIResponse(sender, rawText);
+        if (aiReply && aiReply.trim()) {
+            await sock.sendMessage(sender, { text: aiReply });
+            return;
+        }
+    } catch (err) {
+        console.error('AI Response Error:', err.message);
     }
 
-    // 19. الرد الافتراضي
+    // الرد الاحتياطي التلقائي في حال تعذر الاتصال بالذكاء الاصطناعي
     await sock.sendMessage(sender, { text: mainMenuText });
 }
 
 async function startBot() {
     const { state, saveCreds } = await useMultiFileAuthState('auth_info');
     const { version } = await fetchLatestBaileysVersion();
-
     const sock = makeWASocket({
         version,
         auth: state,
@@ -923,22 +856,20 @@ async function startBot() {
         connectTimeoutMs: 60000,
         shouldIgnoreJid: jid => !jid || jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@newsletter')
     });
-try { if (broadcast) broadcast.init(sock); } catch (e) {}
-    sock.ev.on('creds.update', saveCreds);
 
+    try { if (broadcast) broadcast.init(sock); } catch (e) {}
+
+    sock.ev.on('creds.update', saveCreds);
     sock.ev.on('connection.update', (update) => {
         const { connection, lastDisconnect, qr } = update;
-
         if (qr) {
             console.log('\n======================================================');
             console.log('🔗 اضغط على هذا الرابط لفتح الباركود كصورة واضحة ومسحها بالكاميرا:');
             console.log('https://api.qrserver.com/v1/create-qr-code/?size=350x350&margin=20&data=' + encodeURIComponent(qr));
             console.log('======================================================\n');
         }
-
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
-            
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
                 console.log('🔄 تم تسجيل الخروج، جاري مسح الجلسة القديمة لإنشاء باركود جديد...');
                 try {
@@ -956,32 +887,28 @@ try { if (broadcast) broadcast.init(sock); } catch (e) {}
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify') return;
-
         for (const msg of messages) {
             if (!msg.message || msg.key.fromMe) continue;
-
             const sender = msg.key.remoteJid;
             if (!sender || sender === 'status@broadcast' || sender.endsWith('@g.us') || sender.endsWith('@newsletter')) continue;
-try { if (broadcast && await broadcast.handle(sock, msg)) continue; } catch (e) { console.log('Broadcast error:', e.message); }
+
+            try { if (broadcast && await broadcast.handle(sock, msg)) continue; } catch (e) { console.log('Broadcast error:', e.message); }
+
             const messageContent = 
                 msg.message?.ephemeralMessage?.message || 
                 msg.message?.viewOnceMessage?.message || 
                 msg.message?.documentWithCaptionMessage?.message || 
                 msg.message;
-
             const rawText =
                 messageContent?.conversation ||
                 messageContent?.extendedTextMessage?.text ||
                 messageContent?.imageMessage?.caption ||
                 messageContent?.videoMessage?.caption ||
                 '';
-
             if (!rawText.trim()) continue;
 
             const patientPhone = (msg.key.participant || msg.key.remoteJidAlt || sender).split('@')[0];
-
             console.log(`📩 رسالة جديدة من (${patientPhone}): ${rawText.trim()}`);
-
             try {
                 await processBotReply(sock, sender, rawText.trim(), msg.pushName, patientPhone);
             } catch (err) {
@@ -1003,7 +930,6 @@ function autoCleanStorage() {
     try {
         if (fs.existsSync('./.npm')) fs.rmSync('./.npm', { recursive: true, force: true });
         if (fs.existsSync('./.cache')) fs.rmSync('./.cache', { recursive: true, force: true });
-
         if (fs.existsSync('./auth_info')) {
             const files = fs.readdirSync('./auth_info');
             for (const file of files) {
@@ -1012,11 +938,9 @@ function autoCleanStorage() {
                 }
             }
         }
-
         waitingForTestMap.clear();
         bookingStateMap.clear();
     } catch (err) {}
 }
-
 autoCleanStorage();
 setInterval(autoCleanStorage, 2 * 60 * 60 * 1000);
