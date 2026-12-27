@@ -7,7 +7,7 @@ const {
 const pino = require('pino');
 const fs = require('fs');
 let broadcast = null;
-try { broadcast = require('./broadcast/broadcast'); } catch (e) { console.log('Broadcast load error:', e.message); }
+try { broadcast = require('./broadcast'); } catch (e) { console.log('Broadcast load error:', e.message); }
 // رقم واتساب المشرف بالصيغة الدولية (اليمن 967)
 const ADMIN_JID = '967771422070@s.whatsapp.net';
 const OFFERS_IMAGE_URL = 'https://alanharhospital.com/mener.png';

@@ -67,7 +67,7 @@ function isAdmin(jid) {
 
 function resetDaily() {
   const d = today();
-  if (state.daily.date !== d) state.daily =7 { date: d, count: 0 };
+  if (state.daily.date !== d) state.daily = { date: d, count: 0 };
 }
 
 function reportText(c) {
