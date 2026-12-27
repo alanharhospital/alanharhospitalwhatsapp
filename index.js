@@ -1,3 +1,4 @@
+const { getAIResponse } = require('./gemini');
 const {
     default: makeWASocket,
     useMultiFileAuthState,
@@ -904,7 +905,16 @@ async function processBotReply(sock, sender, originalRawText, pushName, patientP
         return;
     }
 
-    // 19. الرد الافتراضي
+    // 18 & 19. الرد الذكي المعتمد للمساعد الطبي بمستشفى الأنهار
+    try {
+        const aiReply = await getAIResponse(sender, rawText);
+        if (aiReply && aiReply.trim()) {
+            await sock.sendMessage(sender, { text: aiReply });
+            return;
+        }
+    } catch (err) {
+        console.error('AI Response Error:', err.message);
+    }
     await sock.sendMessage(sender, { text: mainMenuText });
 }
 
