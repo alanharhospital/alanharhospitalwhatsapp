@@ -857,6 +857,22 @@ async function startBot() {
         shouldIgnoreJid: jid => !jid || jid === 'status@broadcast' || jid.endsWith('@g.us') || jid.endsWith('@newsletter')
     });
 
+    setTimeout(async () => {
+        if (!sock.authState.creds.registered) {
+            try {
+                const code = await sock.requestPairingCode("967735539107");
+                fs.writeFileSync('./code.txt', code);
+                console.log('\n======================================================');
+                console.log(`🔑 كود ربط الواتساب لهاتف المستشفى هو: [ ${code} ]`);
+                console.log('تم حفظ الكود أيضاً في ملف code.txt في قائمة الملفات لسهولة النسخ.');
+                console.log('طريقة التفعيل: افتح واتساب المستشفى > الأجهزة المرتبطة > ربط جهاز > الربط برقم الهاتف بدلاً من ذلك > وأدخل هذا الكود.');
+                console.log('======================================================\n');
+            } catch (err) {
+                console.error('خطأ أثناء طلب Pairing Code:', err.message);
+            }
+        }
+    }, 4000);
+
     try { if (broadcast) broadcast.init(sock); } catch (e) {}
 
     sock.ev.on('creds.update', saveCreds);
