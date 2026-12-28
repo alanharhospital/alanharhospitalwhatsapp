@@ -930,17 +930,8 @@ function autoCleanStorage() {
     try {
         if (fs.existsSync('./.npm')) fs.rmSync('./.npm', { recursive: true, force: true });
         if (fs.existsSync('./.cache')) fs.rmSync('./.cache', { recursive: true, force: true });
-        if (fs.existsSync('./auth_info')) {
-            const files = fs.readdirSync('./auth_info');
-            for (const file of files) {
-                if (file !== 'creds.json' && (file.startsWith('session-') || file.startsWith('sender-key-') || file.startsWith('app-state-sync-'))) {
-                    try { fs.unlinkSync(`./auth_info/${file}`); } catch (e) {}
-                }
-            }
-        }
         waitingForTestMap.clear();
         bookingStateMap.clear();
     } catch (err) {}
 }
-autoCleanStorage();
 setInterval(autoCleanStorage, 2 * 60 * 60 * 1000);
