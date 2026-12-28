@@ -1,6 +1,7 @@
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const RAW_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_API_KEY = RAW_KEY.replace(/['"\r\n\s]/g, '').trim();
 const MODEL_NAME = 'gemini-1.5-flash';
-const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${GEMINI_API_KEY}`;
+const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent`;
 
 const userSessions = new Map();
 
@@ -31,33 +32,51 @@ const SYSTEM_INSTRUCTION = `
 async function getAIResponse(userId, message) {
     try {
         if (!GEMINI_API_KEY) {
+            console.error('⚠️ [Gemini Error]: GEMINI_API_KEY is not defined in environment');
             return 'أهلاً بك في مستشفى الأنهار التخصصي. يسعدنا تواصلك معنا على الرقم: 03235270.';
         }
+
         let session = userSessions.get(userId) || { history: [], lastUpdated: Date.now() };
         userSessions.set(userId, session);
 
-        session.history.push({ role: 'user', parts: [{ text: message }] });
-        if (session.history.length > 6) session.history = session.history.slice(-6);
+        // تجهيز سياق المحادثة بشكل سليم
+        const contentsToSend = [...session.history, { role: 'user', parts: [{ text: message }] }];
 
-        const response = await fetch(API_URL, {
+        const requestBody = {
+            systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+            contents: contentsToSend,
+            generationConfig: { temperature: 0.35, maxOutputTokens: 500 }
+        };
+
+        const response = await fetch(`${API_URL}?key=${GEMINI_API_KEY}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-                contents: session.history,
-                generationConfig: { temperature: 0.35, maxOutputTokens: 500 }
-            })
+            headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': GEMINI_API_KEY
+            },
+            body: JSON.stringify(requestBody)
         });
 
-        if (!response.ok) return 'أهلاً بك في مستشفى الأنهار التخصصي. يسعدنا خدمتك عبر الاتصال بطوارئ المستشفى على 03235270.';
+        if (!response.ok) {
+            const errDetails = await response.text();
+            console.error(`❌ [Gemini API Response Error ${response.status}]:`, errDetails);
+            return 'أهلاً بك في مستشفى الأنهار التخصصي. يسعدنا خدمتك عبر الاتصال بطوارئ المستشفى على 03235270.';
+        }
+
         const data = await response.json();
         const reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
+
         if (reply) {
+            // لا نضيف إلى التاريخ إلا بعد نجاح الرد لضمان التناوب السليم بين user و model
+            session.history.push({ role: 'user', parts: [{ text: message }] });
             session.history.push({ role: 'model', parts: [{ text: reply }] });
+            if (session.history.length > 6) session.history = session.history.slice(-6);
             return reply.trim();
         }
+
         return 'أهلاً بك في مستشفى الأنهار التخصصي. تفضل بطرح استفسارك الطبي.';
     } catch (e) {
+        console.error('❌ [Gemini Exception]:', e.message);
         return 'مرحباً بك في مستشفى الأنهار التخصصي. للاستفسار والحجز يرجى الاتصال على 03235270.';
     }
 }
