@@ -1,7 +1,9 @@
 const RAW_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_API_KEY = RAW_KEY.replace(/['"\r\n\s]/g, '').trim();
-const MODEL_NAME = 'gemini-1.5-flash';
-const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent`;
+
+// استخدام الإصدار المستقر v1 مع fallback تلقائي
+const API_URL_V1 = `https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent`;
+const API_URL_BETA = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent`;
 
 const userSessions = new Map();
 
@@ -48,7 +50,7 @@ async function getAIResponse(userId, message) {
             generationConfig: { temperature: 0.35, maxOutputTokens: 500 }
         };
 
-        const response = await fetch(`${API_URL}?key=${GEMINI_API_KEY}`, {
+        const sendRequest = (url) => fetch(`${url}?key=${GEMINI_API_KEY}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -56,6 +58,13 @@ async function getAIResponse(userId, message) {
             },
             body: JSON.stringify(requestBody)
         });
+
+        // استخدام الإصدار المستقر v1 أولاً، وعند 404 يتم التبديل التلقائي إلى v1beta
+        let response = await sendRequest(API_URL_V1);
+        if (response.status === 404) {
+            console.error('⚠️ [Gemini]: v1 أعاد 404 (Model not found) — جاري التبديل التلقائي إلى v1beta (gemini-1.5-flash-latest)');
+            response = await sendRequest(API_URL_BETA);
+        }
 
         if (!response.ok) {
             const errDetails = await response.text();
